@@ -1,0 +1,6 @@
+{
+  "name": "WinBox VM",
+  "description": "مدير أجهزة ويندوز الافتراضية لأندرويد مع فحص حقيقي للعتاد وربط ملفات ISO ومولّد أوامر QEMU",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

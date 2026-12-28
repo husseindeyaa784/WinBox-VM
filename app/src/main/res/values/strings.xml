@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">WinBox VM</string>
+    <string name="app_tagline">مدير أجهزة ويندوز الافتراضية</string>
+
+    <!-- Navigation -->
+    <string name="nav_machines">الأجهزة</string>
+    <string name="nav_create">إنشاء</string>
+    <string name="nav_snapshots">اللقطات</string>
+    <string name="nav_host">النظام</string>
+
+    <!-- Statuses -->
+    <string name="status_running">قيد التشغيل</string>
+    <string name="status_paused">متوقف مؤقتاً</string>
+    <string name="status_stopped">متوقف</string>
+
+    <!-- Common Actions -->
+    <string name="action_start">تشغيل</string>
+    <string name="action_open_console">فتح الشاشة</string>
+    <string name="action_pause">إيقاف مؤقت</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_stop">إيقاف التشغيل</string>
+    <string name="action_settings">الإعدادات</string>
+    <string name="action_snapshot">لقطة جديدة</string>
+    <string name="action_restore">استعادة</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_clone">نسخ الجهاز</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_copy">نسخ</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_pick_iso">اختيار ملف ISO</string>
+    <string name="action_create_vm">إنشاء الجهاز الافتراضي</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_test_vnc">فحص اتصال VNC</string>
+
+    <!-- Descriptions -->
+    <string name="cd_hero_banner">صورة توضيحية لطبقات الأجهزة الافتراضية</string>
+    <string name="cd_win_wallpaper">خلفية سطح مكتب ويندوز</string>
+    <string name="cd_vm_icon">أيقونة الجهاز الافتراضي</string>
+    <string name="cd_add_vm">إنشاء جهاز افتراضي جديد</string>
+    <string name="cd_close">إغلاق</string>
+</resources>
