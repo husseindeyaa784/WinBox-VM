@@ -23,10 +23,15 @@ import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -57,6 +62,7 @@ import com.example.ui.screens.CreateVmScreen
 import com.example.ui.screens.DirectBootScreen
 import com.example.ui.screens.HostScreen
 import com.example.ui.screens.MachinesScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SnapshotsScreen
 import com.example.ui.screens.VmDetailsScreen
 import com.example.ui.theme.CarbonSurface
@@ -94,7 +100,8 @@ private val navItems = listOf(
     NavItemSpec(AppTab.MACHINES, R.string.nav_machines, Icons.Filled.Computer, Icons.Outlined.Computer),
     NavItemSpec(AppTab.CREATE, R.string.nav_create, Icons.Filled.AddCircle, Icons.Outlined.AddCircleOutline),
     NavItemSpec(AppTab.SNAPSHOTS, R.string.nav_snapshots, Icons.Filled.CameraAlt, Icons.Outlined.CameraAlt),
-    NavItemSpec(AppTab.HOST, R.string.nav_host, Icons.Filled.Memory, Icons.Outlined.Memory)
+    NavItemSpec(AppTab.HOST, R.string.nav_host, Icons.Filled.Memory, Icons.Outlined.Memory),
+    NavItemSpec(AppTab.SETTINGS, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
 )
 
 @Composable
@@ -116,6 +123,18 @@ fun WinBoxApp(viewModel: MainViewModel = viewModel()) {
     val vncState by viewModel.vncState.collectAsStateWithLifecycle()
     val vncFrameVersion by viewModel.vncFrameVersion.collectAsStateWithLifecycle()
     val autoConnectStatus by viewModel.autoConnectStatus.collectAsStateWithLifecycle()
+    val isSavingSnapshot by viewModel.isSavingSnapshot.collectAsStateWithLifecycle()
+    val showOnboarding by viewModel.showOnboarding.collectAsStateWithLifecycle()
+    val componentsVerified by viewModel.componentsVerified.collectAsStateWithLifecycle()
+    val verifyStatusTextAr by viewModel.verifyStatusTextAr.collectAsStateWithLifecycle()
+    val bootConfigVersion by viewModel.bootConfigVersion.collectAsStateWithLifecycle()
+    val turboTcgEnabled by viewModel.turboTcgEnabled.collectAsStateWithLifecycle()
+    val rootKvmStatus by viewModel.rootKvmStatus.collectAsStateWithLifecycle()
+    val isCheckingRoot by viewModel.isCheckingRoot.collectAsStateWithLifecycle()
+    val rootKvmEnabled by viewModel.rootKvmEnabled.collectAsStateWithLifecycle()
+    val rootPhantomFixEnabled by viewModel.rootPhantomFixEnabled.collectAsStateWithLifecycle()
+    val rootBigCoreAffinityEnabled by viewModel.rootBigCoreAffinityEnabled.collectAsStateWithLifecycle()
+    val rootPerfModeEnabled by viewModel.rootPerfModeEnabled.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -180,6 +199,20 @@ fun WinBoxApp(viewModel: MainViewModel = viewModel()) {
                         onRestartAndBootCd = viewModel::restartAndBootCd,
                         onSendText = viewModel::sendVncText,
                         onSendCtrlAltDel = viewModel::sendVncCtrlAltDel,
+                        isSavingSnapshot = isSavingSnapshot,
+                        onSaveFastSnapshot = { viewModel.saveFastSnapshot(activeConsoleVm) },
+                        componentsVerified = componentsVerified,
+                        verifyStatusTextAr = verifyStatusTextAr,
+                        bootMode = remember(activeConsoleVm.id, bootConfigVersion) { viewModel.getBootMode(activeConsoleVm.id) },
+                        bootPriority = remember(activeConsoleVm.id, bootConfigVersion) { viewModel.getBootPriority(activeConsoleVm.id) },
+                        shareFolderEnabled = remember(activeConsoleVm.id, bootConfigVersion) { viewModel.isShareFolderEnabled(activeConsoleVm.id) },
+                        onInstallComponents = viewModel::installComponents,
+                        onVerifyComponents = { viewModel.verifyComponents(forceDeepTermuxCheck = true) },
+                        onBootModeChanged = { mode -> viewModel.setBootMode(activeConsoleVm.id, mode) },
+                        onBootPriorityChanged = { prio -> viewModel.setBootPriority(activeConsoleVm.id, prio) },
+                        onShareFolderChanged = { enabled -> viewModel.setShareFolderEnabled(activeConsoleVm.id, enabled) },
+                        onSendUefiShellBoot = viewModel::sendUefiShellBootCommand,
+                        onAutoSaveSnapshot = { viewModel.autoSaveSnapshotIfConnected(activeConsoleVm) },
                         onRefreshEngines = viewModel::refreshHostInfo,
                         onShowMessage = viewModel::showMessage,
                         modifier = Modifier.padding(innerPadding)
@@ -275,6 +308,13 @@ fun WinBoxApp(viewModel: MainViewModel = viewModel()) {
                                     isInspectingIso = isInspectingIso,
                                     draft = draft,
                                     configDirBytes = configDirBytes,
+                                    turboTcgEnabled = turboTcgEnabled,
+                                    rootKvmStatus = rootKvmStatus,
+                                    isCheckingRoot = isCheckingRoot,
+                                    rootKvmEnabled = rootKvmEnabled,
+                                    rootPhantomFixEnabled = rootPhantomFixEnabled,
+                                    rootBigCoreAffinityEnabled = rootBigCoreAffinityEnabled,
+                                    rootPerfModeEnabled = rootPerfModeEnabled,
                                     viewModel = viewModel,
                                     snackbarHostState = snackbarHostState,
                                     modifier = Modifier.widthIn(max = 760.dp)
@@ -334,6 +374,13 @@ fun WinBoxApp(viewModel: MainViewModel = viewModel()) {
                                 isInspectingIso = isInspectingIso,
                                 draft = draft,
                                 configDirBytes = configDirBytes,
+                                turboTcgEnabled = turboTcgEnabled,
+                                rootKvmStatus = rootKvmStatus,
+                                isCheckingRoot = isCheckingRoot,
+                                rootKvmEnabled = rootKvmEnabled,
+                                rootPhantomFixEnabled = rootPhantomFixEnabled,
+                                rootBigCoreAffinityEnabled = rootBigCoreAffinityEnabled,
+                                rootPerfModeEnabled = rootPerfModeEnabled,
                                 viewModel = viewModel,
                                 snackbarHostState = snackbarHostState,
                                 modifier = Modifier.padding(innerPadding)
@@ -342,6 +389,38 @@ fun WinBoxApp(viewModel: MainViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        if (showOnboarding) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissOnboarding,
+                containerColor = SlateCard,
+                title = {
+                    Text(
+                        text = "مرحباً بك في WinBox VM",
+                        color = TextPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = "كيف يعمل التطبيق في 4 خطوات بسيطة:\n\n" +
+                            "1) تنزيل المكونات (مرة واحدة فقط): ثبّت Termux من F-Droid ثم اضغط «تنزيل المكونات» لتجهيز محرك QEMU بالكامل.\n\n" +
+                            "2) تحقق: اضغط زر «تحقق» للتأكد من جاهزية الملفات؛ إذا كانت جاهزة فلن يعيد التنزيل مجدداً.\n\n" +
+                            "3) تشغيل: اختر أي نسخة ويندوز (.iso / .img / .vhd / .qcow2 قديمة أو جديدة أو معدّلة) واضغط «تشغيل». إذا ظهر لك UEFI Shell استخدم «CD أولاً» أو زر Skip Shell، ولنسخ XP/7/المعدّلة اختر Legacy BIOS.\n\n" +
+                            "4) الحفظ وملفات الهاتف: يتم حفظ حالتك تلقائياً عند الخروج أو التصغير (وبعد انتهاء تثبيت الويندوز اختر «القرص الصلب أولاً» أو «حفظ فوري» كي لا يُعيد التثبيت). كما يتم مشاركة مجلد /storage/emulated/0/Download مباشرة بلا حدود حجم عبر فتح http://10.0.2.2:8080 داخل متصفح Windows.\n\n" +
+                            "ملاحظة صادقة: أندرويد لا يتيح تسريع KVM للتطبيقات، لذا الإقلاع البارد بطيء لكن «حفظ فوري» يُسرّع الدخول التالي.",
+                        color = TextSecondary
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = viewModel::dismissOnboarding,
+                        colors = ButtonDefaults.buttonColors(containerColor = WinSky, contentColor = com.example.ui.theme.OnSkyDark)
+                    ) {
+                        Text("فهمت، لنبدأ")
+                    }
+                }
+            )
         }
     }
 }
@@ -356,6 +435,13 @@ private fun MainTabContent(
     isInspectingIso: Boolean,
     draft: com.example.ui.viewmodel.VmWizardDraft,
     configDirBytes: Long,
+    turboTcgEnabled: Boolean,
+    rootKvmStatus: com.example.data.system.RootKvmStatus,
+    isCheckingRoot: Boolean,
+    rootKvmEnabled: Boolean,
+    rootPhantomFixEnabled: Boolean,
+    rootBigCoreAffinityEnabled: Boolean,
+    rootPerfModeEnabled: Boolean,
     viewModel: MainViewModel,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier
@@ -380,7 +466,11 @@ private fun MainTabContent(
                 onStopVm = viewModel::stopVm,
                 onCloneVm = viewModel::cloneVm,
                 onDeleteVm = viewModel::deleteVm,
-                onTakeSnapshot = viewModel::takeSnapshot
+                onTakeSnapshot = viewModel::takeSnapshot,
+                turboTcgEnabled = turboTcgEnabled,
+                onTurboTcgChanged = viewModel::setTurboTcgEnabled,
+                onTuneSpecsClick = viewModel::optimizePrimaryVmForSpeed,
+                onShowMessage = viewModel::showMessage
             )
 
             AppTab.CREATE -> CreateVmScreen(
@@ -407,6 +497,25 @@ private fun MainTabContent(
                 logs = logs,
                 onRefresh = viewModel::refreshHostInfo,
                 onClearLogs = viewModel::clearLogs
+            )
+
+            AppTab.SETTINGS -> SettingsScreen(
+                rootKvmStatus = rootKvmStatus,
+                isCheckingRoot = isCheckingRoot,
+                turboTcgEnabled = turboTcgEnabled,
+                rootKvmEnabled = rootKvmEnabled,
+                rootPhantomFixEnabled = rootPhantomFixEnabled,
+                rootBigCoreAffinityEnabled = rootBigCoreAffinityEnabled,
+                rootPerfModeEnabled = rootPerfModeEnabled,
+                onCheckRoot = viewModel::checkRootAndKvm,
+                onApplyPhantomFixRoot = viewModel::applyRootPhantomFix,
+                onTurboTcgChanged = viewModel::setTurboTcgEnabled,
+                onRootKvmChanged = viewModel::setRootKvmEnabled,
+                onRootPhantomFixChanged = viewModel::setRootPhantomFixEnabled,
+                onRootBigCoreAffinityChanged = viewModel::setRootBigCoreAffinityEnabled,
+                onRootPerfModeChanged = viewModel::setRootPerfModeEnabled,
+                onResetOnboarding = viewModel::resetOnboarding,
+                onShowMessage = viewModel::showMessage
             )
         }
     }

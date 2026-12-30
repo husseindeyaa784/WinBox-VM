@@ -83,6 +83,7 @@ import com.example.data.model.CpuArch
 import com.example.data.model.HostHardwareInfo
 import com.example.data.model.OsPreset
 import com.example.data.model.VmStatus
+import com.example.ui.components.BootSpeedCard
 import com.example.ui.components.LtrText
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -120,6 +121,10 @@ fun MachinesScreen(
     onCloneVm: (VirtualMachineEntity) -> Unit,
     onDeleteVm: (VirtualMachineEntity) -> Unit,
     onTakeSnapshot: (VirtualMachineEntity, String, String) -> Unit,
+    turboTcgEnabled: Boolean = true,
+    onTurboTcgChanged: (Boolean) -> Unit = {},
+    onTuneSpecsClick: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeFilter by remember { mutableStateOf<VmStatus?>(null) }
@@ -201,6 +206,20 @@ fun MachinesScreen(
                     }
                 }
             }
+        }
+
+        item {
+            BootSpeedCard(
+                turboTcgEnabled = turboTcgEnabled,
+                hasVm = vms.isNotEmpty(),
+                onTurboTcgChanged = onTurboTcgChanged,
+                onTuneSpecsClick = onTuneSpecsClick,
+                onOpenVmClick = {
+                    val firstVm = vms.firstOrNull()
+                    if (firstVm != null) onOpenConsole(firstVm) else onNavigateCreate()
+                },
+                onShowMessage = onShowMessage
+            )
         }
 
         item {

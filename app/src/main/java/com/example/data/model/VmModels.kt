@@ -201,5 +201,6 @@ enum class AppTab(val route: String) {
     MACHINES("machines"),
     CREATE("create"),
     SNAPSHOTS("snapshots"),
-    HOST("host")
+    HOST("host"),
+    SETTINGS("settings")
 }

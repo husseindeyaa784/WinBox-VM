@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -113,11 +114,9 @@ fun CreateVmScreen(
         }
     }
 
-    val maxRamMb = hostInfo.availableRamMb.toInt().coerceAtLeast(1024).let {
-        minOf(it, 12288)
-    }
-    val safeRamThreshold = (hostInfo.availableRamMb * 0.7f).toInt()
-    val maxDiskGb = hostInfo.availableStorageGb.toInt().coerceIn(24, 160)
+    val maxRamMb = hostInfo.totalRamMb.toInt().coerceAtLeast(2048)
+    val safeRamThreshold = (hostInfo.totalRamMb * 0.75f).toInt()
+    val maxDiskGb = maxOf(hostInfo.totalStorageGb.toInt(), hostInfo.availableStorageGb.toInt(), 64)
 
     val previewEntity = remember(draft) {
         VirtualMachineEntity(
@@ -434,21 +433,23 @@ fun CreateVmScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "المتاح فعلياً الآن: ${hostInfo.availableRamMb} MB",
+                                text = "الإجمالي: ${hostInfo.totalRamMb} MB • المتاح الآن: ${hostInfo.availableRamMb} MB",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
+                                color = if (draft.ramMb > safeRamThreshold) StandbyAmber else TextMuted,
+                                modifier = Modifier.weight(1f)
                             )
-                            if (draft.ramMb > safeRamThreshold) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(Icons.Outlined.WarningAmber, null, tint = StandbyAmber, modifier = Modifier.size(14.dp))
-                                    Text("مرتفع", style = MaterialTheme.typography.labelSmall, color = StandbyAmber)
-                                }
+                            TextButton(
+                                onClick = {
+                                    val fullRam = ((maxRamMb / 256) * 256).coerceAtLeast(512)
+                                    onUpdateDraft { it.copy(ramMb = fullRam) }
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("أقصى ذاكرة", color = WinSky, fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -521,6 +522,27 @@ fun CreateVmScreen(
                                 activeTrackColor = Color(0xFFA78BFA)
                             )
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "متاح فعلياً: ${hostInfo.availableStorageGb.toInt()} GB • قرص ديناميكي (لا يمتلئ فوراً)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    val fullSize = hostInfo.availableStorageGb.toInt().coerceAtLeast(maxDiskGb)
+                                    onUpdateDraft { it.copy(diskSizeGb = fullSize) }
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("كامل المساحة", color = Color(0xFFA78BFA), fontSize = 11.5.sp)
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)

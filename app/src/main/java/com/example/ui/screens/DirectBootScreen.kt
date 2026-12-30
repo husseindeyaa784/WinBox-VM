@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -44,10 +45,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Keyboard
@@ -55,6 +60,7 @@ import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.ScreenRotation
@@ -66,6 +72,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -73,6 +81,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -101,9 +110,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.BootMode
+import com.example.data.local.BootPriority
 import com.example.data.local.VirtualMachineEntity
 import com.example.data.model.HostHardwareInfo
 import com.example.data.model.OsPreset
@@ -159,11 +171,35 @@ fun DirectBootScreen(
     onRestartAndBootCd: () -> Unit,
     onSendText: (String) -> Unit,
     onSendCtrlAltDel: () -> Unit,
+    isSavingSnapshot: Boolean = false,
+    onSaveFastSnapshot: () -> Unit = {},
+    componentsVerified: Boolean = false,
+    verifyStatusTextAr: String = "",
+    bootMode: BootMode = BootMode.AUTO,
+    bootPriority: BootPriority = BootPriority.AUTO,
+    shareFolderEnabled: Boolean = true,
+    onInstallComponents: () -> Unit = {},
+    onVerifyComponents: () -> Unit = {},
+    onBootModeChanged: (BootMode) -> Unit = {},
+    onBootPriorityChanged: (BootPriority) -> Unit = {},
+    onShareFolderChanged: (Boolean) -> Unit = {},
+    onSendUefiShellBoot: () -> Unit = {},
+    onAutoSaveSnapshot: () -> Unit = {},
     onRefreshEngines: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onBack() }
+    val isLiveConnected = vncState is VncConnectionState.Connected
+
+    // Completely absorb the system Back button/gesture while Windows is live so users never exit by accident.
+    // Users can still exit intentionally using the top bar Back/Power buttons after exiting fullscreen.
+    BackHandler(enabled = true) {
+        if (!isLiveConnected) {
+            onBack()
+        } else {
+            onShowMessage("تم تعطيل زر الرجوع داخل الويندوز — استخدم زر القائمة العلوية للخروج")
+        }
+    }
 
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -180,8 +216,6 @@ fun DirectBootScreen(
     var showBootCdConfirm by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
     var textToSend by remember { mutableStateOf("") }
-
-    val isLiveConnected = vncState is VncConnectionState.Connected
     DisposableEffect(isLiveConnected, forceLandscape, isFullscreen, activity) {
         val window = activity?.window
         if (isLiveConnected && forceLandscape) {
@@ -223,8 +257,14 @@ fun DirectBootScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm.id, hostInput, portInput) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                onCheckResume(hostInput, portInput.toIntOrNull() ?: vm.vncPort)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    onCheckResume(hostInput, portInput.toIntOrNull() ?: vm.vncPort)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    onAutoSaveSnapshot()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -340,6 +380,21 @@ fun DirectBootScreen(
             }
             if (vncState is VncConnectionState.Connected) {
                 IconButton(
+                    onClick = onSaveFastSnapshot,
+                    enabled = !isSavingSnapshot,
+                    modifier = Modifier.testTag("topbar_fast_save_button")
+                ) {
+                    if (isSavingSnapshot) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = HyperEmerald)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Bolt,
+                            contentDescription = "حفظ الحالة للدخول السريع",
+                            tint = HyperEmerald
+                        )
+                    }
+                }
+                IconButton(
                     onClick = { forceLandscape = !forceLandscape },
                     modifier = Modifier.testTag("toggle_landscape_button")
                 ) {
@@ -406,8 +461,68 @@ fun DirectBootScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(horizontal = 4.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp)
                             ) {
+                                // Live FPS indicator so users can immediately see if QEMU is actively rendering
+                                val fpsAlive = vncState.fpsEstimate > 0
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (fpsAlive) HyperEmerald else StandbyAmber)
+                                    )
+                                    Text(
+                                        text = "${vncState.fpsEstimate} FPS",
+                                        color = if (fpsAlive) HyperEmerald else StandbyAmber,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onConnectVnc(hostInput, portInput.toIntOrNull() ?: vm.vncPort) },
+                                    modifier = Modifier.testTag("fullscreen_refresh_vnc")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = "تحديث الشاشة",
+                                        tint = WinSky,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                TextButton(
+                                    onClick = onSaveFastSnapshot,
+                                    enabled = !isSavingSnapshot,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("fullscreen_fast_save_button")
+                                ) {
+                                    if (isSavingSnapshot) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = HyperEmerald
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Outlined.Bolt,
+                                            contentDescription = "حفظ الحالة للدخول السريع",
+                                            tint = HyperEmerald,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        if (isSavingSnapshot) "جارٍ الحفظ" else "حفظ فوري",
+                                        color = HyperEmerald,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                                 TextButton(
                                     onClick = { showBootCdConfirm = true },
                                     modifier = Modifier
@@ -487,6 +602,9 @@ fun DirectBootScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        SpecialVncKey("Skip Shell", accent = HyperEmerald) {
+                            onSendUefiShellBoot()
+                        }
                         SpecialVncKey("Restart CD", accent = StandbyAmber) {
                             showBootCdConfirm = true
                         }
@@ -570,6 +688,29 @@ fun DirectBootScreen(
                                 )
                             }
 
+                            val ramWarning = when {
+                                vm.ramMb < 3072 && vm.archKey == "X86_64" ->
+                                    "تحذير: الذاكرة الحالية (${vm.ramMb} MB) قليلة جداً لويندوز 10/11 وقد تسبب تعليق شاشة Getting ready! ارفعها إلى 4096–6144 MB."
+                                hostInfo.totalRamMb > 0 && vm.ramMb > (hostInfo.totalRamMb * 0.75).toInt() ->
+                                    "تحذير: الذاكرة (${vm.ramMb} MB) تتجاوز 75% من رام الهاتف وقد يغلق النظام Termux فجأة. الأفضل 4096–6144 MB."
+                                else -> null
+                            }
+                            if (ramWarning != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = StandbyAmber.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, StandbyAmber.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = ramWarning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = StandbyAmber,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
                             if (autoConnectStatus.active) {
                                 Row(
                                     modifier = Modifier
@@ -599,6 +740,68 @@ fun DirectBootScreen(
                                     }
                                 }
                             } else {
+                                // THREE CLEAR PRIMARY BUTTONS: Download Components / Verify / Run
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onInstallComponents,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("install_components_button"),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        border = BorderStroke(1.dp, WinSky.copy(alpha = 0.65f))
+                                    ) {
+                                        Icon(Icons.Outlined.Download, null, tint = WinSky, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("تنزيل المكونات", color = WinSky, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onVerifyComponents,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("verify_components_button"),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        border = BorderStroke(1.dp, if (componentsVerified) HyperEmerald else StandbyAmber.copy(alpha = 0.65f))
+                                    ) {
+                                        Icon(
+                                            if (componentsVerified) Icons.Outlined.CheckCircle else Icons.Outlined.Verified,
+                                            null,
+                                            tint = if (componentsVerified) HyperEmerald else StandbyAmber,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            "تحقق",
+                                            color = if (componentsVerified) HyperEmerald else StandbyAmber,
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+
+                                if (verifyStatusTextAr.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (componentsVerified) HyperEmerald.copy(alpha = 0.14f) else StandbyAmber.copy(alpha = 0.12f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (componentsVerified) HyperEmerald.copy(alpha = 0.45f) else StandbyAmber.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = verifyStatusTextAr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (componentsVerified) HyperEmerald else StandbyAmber,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+
                                 if (vm.isoName.isNullOrBlank()) {
                                     Button(
                                         onClick = { isoLauncher.launch(arrayOf("*/*")) },
@@ -611,7 +814,7 @@ fun DirectBootScreen(
                                     ) {
                                         Icon(Icons.Outlined.Album, null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text("اختيار ملف Windows ISO", style = MaterialTheme.typography.titleMedium)
+                                        Text("اختيار ملف Windows (.iso/.img/.vhd)", style = MaterialTheme.typography.titleMedium)
                                     }
                                 } else {
                                     Button(
@@ -635,9 +838,99 @@ fun DirectBootScreen(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = if (termuxInstalled) "تشغيل Windows مباشرة" else "تثبيت المحرك (مرة واحدة فقط)",
+                                            text = if (termuxInstalled) "تشغيل" else "تثبيت المحرك (Termux)",
                                             style = MaterialTheme.typography.titleMedium
                                         )
+                                    }
+
+                                    // Compact Boot Mode + Boot Priority + Share Folder controls
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(CarbonSurface)
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("نمط الإقلاع (يدعم XP/7/10/11 والمعدّل)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BootMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = bootMode == mode,
+                                                    onClick = { onBootModeChanged(mode) },
+                                                    label = { Text(mode.labelAr, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = WinSky.copy(alpha = 0.2f),
+                                                        selectedLabelColor = WinSky
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        Text("أولوية الإقلاع (استخدم CD أولاً إن ظهر UEFI Shell)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BootPriority.entries.forEach { prio ->
+                                                FilterChip(
+                                                    selected = bootPriority == prio,
+                                                    onClick = { onBootPriorityChanged(prio) },
+                                                    label = { Text(prio.labelAr, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = HyperEmerald.copy(alpha = 0.2f),
+                                                        selectedLabelColor = HyperEmerald
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Outlined.Folder, null, tint = WinSky, modifier = Modifier.size(16.dp))
+                                                Column {
+                                                    Text(
+                                                        "مشاركة مجلد Download بلا حدود",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = TextPrimary
+                                                    )
+                                                    Text(
+                                                        "/storage/emulated/0/Download ← http://10.0.2.2:8080",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString("http://10.0.2.2:8080"))
+                                                    onShowMessage("تم نسخ رابط مجلد Download: http://10.0.2.2:8080 — افتحه في متصفح Windows")
+                                                },
+                                                modifier = Modifier.testTag("copy_download_share_url")
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.ContentCopy,
+                                                    contentDescription = "نسخ رابط مجلد Download",
+                                                    tint = WinSky,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Switch(
+                                                checked = shareFolderEnabled,
+                                                onCheckedChange = onShareFolderChanged
+                                            )
+                                        }
                                     }
 
                                     Row(
@@ -652,7 +945,7 @@ fun DirectBootScreen(
                                         ) {
                                             Icon(Icons.Outlined.Album, null, tint = WinSky, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("تغيير ISO", color = WinSky)
+                                            Text("تغيير الملف", color = WinSky)
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -700,9 +993,13 @@ fun DirectBootScreen(
                                                 OutlinedButton(
                                                     onClick = {
                                                         val script = EngineLauncher.buildOneShotTermuxBootScript(
-                                                            vm,
-                                                            hostInput.trim().ifBlank { "127.0.0.1" },
-                                                            portInput.toIntOrNull() ?: vm.vncPort
+                                                            vm = vm,
+                                                            overrideHost = hostInput.trim().ifBlank { "127.0.0.1" },
+                                                            overridePort = portInput.toIntOrNull() ?: vm.vncPort,
+                                                            bootMode = bootMode,
+                                                            bootPriority = bootPriority,
+                                                            shareFolderEnabled = shareFolderEnabled,
+                                                            skipInstallCheck = componentsVerified
                                                         )
                                                         clipboard.setText(AnnotatedString(script))
                                                         EngineLauncher.launchPackage(context, "com.termux")
@@ -1088,13 +1385,14 @@ private fun LiveVncDisplayPane(
 ) {
     var lastPos by remember { mutableStateOf(Offset.Zero) }
     val bitmap = remember(frameVersion) { bitmapProvider() }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
             modifier = modifier.background(TerminalBg),
             contentAlignment = Alignment.Center
         ) {
-            if (bitmap != null) {
+            if (bitmap != null && imageBitmap != null) {
                 val bmpW = bitmap.width.coerceAtLeast(1)
                 val bmpH = bitmap.height.coerceAtLeast(1)
                 val targetRatio = bmpW.toFloat() / bmpH.toFloat()
@@ -1111,10 +1409,7 @@ private fun LiveVncDisplayPane(
                         .height(maxWidth / targetRatio)
                 }
 
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "شاشة Windows الحية",
-                    contentScale = ContentScale.FillBounds,
+                Canvas(
                     modifier = imageModifier
                         .pointerInput(bmpW, bmpH) {
                             detectTapGestures(
@@ -1187,7 +1482,18 @@ private fun LiveVncDisplayPane(
                                 }
                             )
                         }
-                )
+                ) {
+                    // Read frameVersion inside draw phase so Compose skips layout/recomposition churn
+                    @Suppress("UNUSED_EXPRESSION")
+                    frameVersion
+                    drawImage(
+                        image = imageBitmap,
+                        dstSize = IntSize(
+                            size.width.toInt().coerceAtLeast(1),
+                            size.height.toInt().coerceAtLeast(1)
+                        )
+                    )
+                }
             } else {
                 CircularProgressIndicator(color = WinSky)
             }

@@ -55,6 +55,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,6 +138,7 @@ fun VmDetailsScreen(
     var editName by remember(vm.id, vm.name) { mutableStateOf(vm.name) }
     var editRam by remember(vm.id, vm.ramMb) { mutableIntStateOf(vm.ramMb) }
     var editCores by remember(vm.id, vm.cpuCores) { mutableIntStateOf(vm.cpuCores) }
+    var editDiskSizeGb by remember(vm.id, vm.diskSizeGb) { mutableIntStateOf(vm.diskSizeGb) }
     var editArch by remember(vm.id, vm.archKey) { mutableStateOf(CpuArch.fromKey(vm.archKey)) }
     var editDisplay by remember(vm.id, vm.displayDriverKey) { mutableStateOf(DisplayDriver.fromKey(vm.displayDriverKey)) }
     var editNetwork by remember(vm.id, vm.networkAdapterKey) { mutableStateOf(NetworkAdapter.fromKey(vm.networkAdapterKey)) }
@@ -155,7 +157,7 @@ fun VmDetailsScreen(
         if (uri != null) onAttachIso(uri)
     }
 
-    val maxRamMb = hostInfo.availableRamMb.toInt().coerceAtLeast(1024).let { minOf(it, 12288) }
+    val maxRamMb = hostInfo.totalRamMb.toInt().coerceAtLeast(2048)
 
     Column(
         modifier = modifier
@@ -383,6 +385,24 @@ fun VmDetailsScreen(
                                     valueRange = 512f..maxRamMb.toFloat(),
                                     colors = SliderDefaults.colors(thumbColor = WinSky, activeTrackColor = WinSky)
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "إجمالي الهاتف: ${hostInfo.totalRamMb} MB • متاح: ${hostInfo.availableRamMb} MB",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (editRam > (hostInfo.totalRamMb * 0.75f)) StandbyAmber else TextMuted,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = { editRam = ((maxRamMb / 256) * 256).coerceAtLeast(512) },
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text("أقصى ذاكرة", color = WinSky, fontSize = 11.5.sp)
+                                    }
+                                }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -399,6 +419,42 @@ fun VmDetailsScreen(
                                         steps = (hostInfo.cpuCores - 2).coerceAtLeast(0),
                                         colors = SliderDefaults.colors(thumbColor = HyperEmerald, activeTrackColor = HyperEmerald)
                                     )
+                                }
+
+                                val maxDiskGb = maxOf(hostInfo.totalStorageGb.toInt(), hostInfo.availableStorageGb.toInt(), vm.diskSizeGb)
+                                val minDiskGb = vm.diskSizeGb.coerceAtLeast(12)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("مساحة القرص الافتراضي", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                    LtrText("$editDiskSizeGb GB", color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold, useMono = true)
+                                }
+                                if (maxDiskGb > minDiskGb) {
+                                    Slider(
+                                        value = editDiskSizeGb.toFloat().coerceIn(minDiskGb.toFloat(), maxDiskGb.toFloat()),
+                                        onValueChange = { editDiskSizeGb = it.toInt().coerceIn(minDiskGb, maxDiskGb) },
+                                        valueRange = minDiskGb.toFloat()..maxDiskGb.toFloat(),
+                                        colors = SliderDefaults.colors(thumbColor = Color(0xFFA78BFA), activeTrackColor = Color(0xFFA78BFA))
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "ديناميكي (يتوسع فقط ولا يملأ الهاتف فوراً) • متاح: ${hostInfo.availableStorageGb.toInt()} GB",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = { editDiskSizeGb = maxDiskGb },
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text("كامل المساحة", color = Color(0xFFA78BFA), fontSize = 11.5.sp)
+                                    }
                                 }
 
                                 Text("المعمارية", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
@@ -481,6 +537,7 @@ fun VmDetailsScreen(
                                             vm.copy(
                                                 ramMb = editRam,
                                                 cpuCores = editCores,
+                                                diskSizeGb = editDiskSizeGb.coerceAtLeast(vm.diskSizeGb),
                                                 archKey = editArch.name,
                                                 displayDriverKey = editDisplay.name,
                                                 networkAdapterKey = editNetwork.name,

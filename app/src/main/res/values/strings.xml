@@ -7,6 +7,7 @@
     <string name="nav_create">إنشاء</string>
     <string name="nav_snapshots">اللقطات</string>
     <string name="nav_host">النظام</string>
+    <string name="nav_settings">الإعدادات</string>
 
     <!-- Statuses -->
     <string name="status_running">قيد التشغيل</string>
